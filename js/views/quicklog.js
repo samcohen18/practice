@@ -64,12 +64,29 @@ export function openWorkoutPicker(date, origDate) {
 
 export async function startTemplate(templateId, date, origDate, { ref = null, item = null } = {}) {
   const cur = store.currentSession();
-  if (cur && (ref ? cur.ref !== ref : cur.templateId !== templateId)) {
-    toast('Finish or discard your workout in progress first.');
-    closeSheet(true); go('#/workout'); return;
-  }
+  if (cur && (ref ? cur.ref !== ref : cur.templateId !== templateId)) return openUnfinishedSheet(cur, () => startTemplate(templateId, date, origDate, { ref, item }));
   if (!cur) await store.startSession({ templateId, date: date || D.today(), origDate: origDate || null, ref, item });
   closeSheet(true); go('#/workout');
+}
+
+/** Another workout is still open (often one left from an earlier day): let her decide, instead of a dead end. */
+export function openUnfinishedSheet(cur, startNew) {
+  const doneSets = (cur.exercises || []).reduce((n, e) => n + (e.sets || []).filter((s) => s.done).length, 0);
+  const when = cur.date === D.today() ? 'today' : cur.date === D.addDays(D.today(), -1) ? 'yesterday' : D.fmtLong(cur.date);
+  openSheet({
+    label: 'Workout in progress',
+    render: () => `<div class="sheet-hd"><h2>You have a workout open</h2><button class="round-btn" data-act="close" aria-label="Close">${icon('close', 18)}</button></div>
+      <div class="card"><b style="display:block">${esc(cur.title)}</b><span class="muted">Started ${esc(when)} · ${doneSets} set${doneSets === 1 ? '' : 's'} checked off</span></div>
+      <button class="btn block" data-act="resume">Go back to it</button>
+      ${doneSets ? '<button class="btn line block" data-act="saveNew">Save it, then start the new one</button>' : ''}
+      <button class="btn ghost block" data-act="discardNew">Discard it and start the new one</button>`,
+    actions: {
+      close: () => closeSheet(),
+      resume: () => { closeSheet(true); go('#/workout'); },
+      saveNew: async () => { await store.finishSession(); toast('Earlier workout saved'); closeSheet(true); startNew(); },
+      discardNew: async () => { await store.discardSession(); closeSheet(true); startNew(); },
+    },
+  });
 }
 
 /** Run / walk logger. item = optional planned run to prefill. */

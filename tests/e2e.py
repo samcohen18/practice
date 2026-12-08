@@ -703,7 +703,8 @@ with sync_playwright() as p:
     pg.wait_for_selector("text=Weekly miles")
     body = pg.inner_text("main")
     check("progress: streak stats", "day streak" in body and "best streak" in body and "weeks on plan" in body)
-    check("progress: calendar colored days", pg.locator(".cal-grid .d[style*='background:var(--blue-tx)']").count() >= 3)
+    runs_this_month = js(pg, "(()=>{const t=window.__practice.D.today(); return new Set(window.__practice.db.all('workouts').filter(w=>w.type==='run' && w.date.slice(0,7)===t.slice(0,7)).map(w=>w.date)).size})()")
+    check("progress: calendar colors every run day this month", runs_this_month >= 1 and pg.locator(".cal-grid .d[style*='background:var(--blue-tx)']").count() == runs_this_month, f"{runs_this_month}")
     check("progress: miles chart labels", "Miles run" in body and "Plan goal" in body)
     check("progress: fits-together caption", "calories a day" in body and "weight trend" in body.lower())
     check("progress: weight trend value", "trend" in body.lower() and " lb" in body)
@@ -846,7 +847,7 @@ with sync_playwright() as p:
     pg5.goto(BASE + "#/today"); pg5.wait_for_selector("text=Today's practice"); pg5.wait_for_timeout(300)
     js(pg5, "window.__navs=[]; new MutationObserver(()=>{const n=document.documentElement.dataset.nav; if(n) window.__navs.push(n)}).observe(document.documentElement,{attributes:true,attributeFilter:['data-nav']})")
     check("transitions: browser supports view transitions", js(pg5, "typeof document.startViewTransition === 'function'"))
-    pg5.click("a[href^='#/lift/']"); pg5.wait_for_timeout(600)
+    pg5.click("a[href^='#/day/']"); pg5.wait_for_timeout(600)
     pg5.go_back(); pg5.wait_for_timeout(600)
     pg5.click(".tab[href='#/train']"); pg5.wait_for_timeout(600)
     pg5.click(".tab[href='#/eat']"); pg5.wait_for_timeout(400)
@@ -882,6 +883,43 @@ with sync_playwright() as p:
     onboard(pg6, "Night"); finish_onboarding(pg6)
     check("dark mode: Automatic follows a dark phone", js(pg6, "document.documentElement.classList.contains('dark')"))
     ctx6.close()
+
+    # ---------------- 11c. Bug fix: workout with her own exercise after reopening; unfinished workouts ----------------
+    ctx7, pg7 = new_page(browser, errors)
+    onboard(pg7, "Holly"); finish_onboarding(pg7)
+    js(pg7, """(async()=>{const P=window.__practice,S=P.store; const ex=await S.saveCustomExercise({name:'Cable row',mode:'reps'});
+      await S.startSession({templateId:'upper-core',date:P.D.addDays(P.D.today(),-2),origDate:null});
+      const s=S.currentSession(); const exs=[...s.exercises,{exId:ex.id,target:10,sets:S.newSets(ex.id,3,10)}];
+      exs[0].sets[0].done=true; await S.updateSession({exercises:exs, current: exs.length-1});})()""")
+    pg7.reload(); pg7.wait_for_timeout(500)
+    pg7.goto(BASE + "#/workout"); pg7.wait_for_timeout(400)
+    body7 = pg7.inner_text("body")
+    check("bug fix: her own exercise still works after reopening the app", "Something went wrong" not in body7 and "Cable row" in body7, body7[:150])
+    pg7.goto(BASE + "#/today"); pg7.wait_for_selector("text=Today's practice")
+    js(pg7, f"(async()=>{{const m=await import('./js/views/quicklog.js'); m.startTemplate('lower-hips', '{today}', null);}})()")
+    pg7.wait_for_timeout(400)
+    if pg7.locator(".sheet").count():
+        sheet7 = pg7.inner_text(".sheet")
+        check("unfinished workout: asks what to do instead of a dead end", "You have a workout open" in sheet7 and "1 set checked off" in sheet7 and "Go back to it" in sheet7, sheet7)
+        n_before = js(pg7, "window.__practice.db.all('workouts').length")
+        pg7.click(".sheet button[data-act='saveNew']"); pg7.wait_for_timeout(500)
+        check("unfinished workout: earlier one saved, new one started", js(pg7, "window.__practice.db.all('workouts').length") == n_before + 1 and "#/workout" in pg7.url and js(pg7, "window.__practice.store.currentSession().date") == today)
+        js(pg7, "window.__practice.store.discardSession()")
+    else:
+        check("unfinished workout: today's plan has a workout to start", False, "rest day or run; sheet not shown")
+    # an exercise that no longer exists anywhere shows a stand-in instead of crashing
+    js(pg7, """(async()=>{const P=window.__practice,S=P.store; await S.startSession({templateId:'upper-core',date:P.D.today(),origDate:null});
+      const s=S.currentSession(); await S.updateSession({exercises:[{exId:'deleted-move',target:10,sets:[{lb:'',reps:10,done:false}]}, ...s.exercises], current:0});})()""")
+    pg7.goto(BASE + "#/today"); pg7.goto(BASE + "#/workout"); pg7.wait_for_timeout(400)
+    check("bug fix: missing exercise shows a stand-in, no crash", "Something went wrong" not in pg7.inner_text("body") and "Exercise 1 of" in pg7.inner_text("body"))
+    # if a workout screen ever breaks, she can still save or discard it
+    js(pg7, "(async()=>{await window.__practice.store.updateSession({exercises:[{exId:'bench-press', sets:null}], current:0});})()")
+    pg7.goto(BASE + "#/today"); pg7.goto(BASE + "#/workout"); pg7.wait_for_timeout(400)
+    check("rescue: broken workout offers save or discard", pg7.locator("button[data-act='rescueDiscard']").count() == 1)
+    pg7.click("button[data-act='rescueDiscard']"); pg7.wait_for_timeout(400)
+    check("rescue: discard clears it and goes home", js(pg7, "window.__practice.store.currentSession()") is None and "#/today" in pg7.url)
+    ctx7.close()
+    errors[:] = [e for e in errors if "sets" not in e and "Cannot read" not in e and "not an object" not in e]
 
     # ---------------- 11b. Celebrations ----------------
     ctx4, pg4 = new_page(browser, errors)

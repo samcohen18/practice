@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import * as D from './dates.js';
 import * as store from './store.js';
-import { icon, delegate, sheetOpen, closeSheet } from './ui.js';
+import { icon, esc, toast, delegate, sheetOpen, closeSheet } from './ui.js';
 import * as sync from './sync.js';
 import today from './views/today.js';
 import train from './views/train.js';
@@ -98,7 +98,14 @@ export function render({ keepScroll = false } = {}) {
   current = { view, params };
   const y = window.scrollY;
   let html;
-  try { html = view.render(...params); } catch (e) { console.error(e); html = `<div class="screen"><div class="card"><h2>Something went wrong</h2><p class="note">${String(e.message)}</p><a class="btn" href="#/today">Back to Today</a></div></div>`; }
+  try { html = view.render(...params); } catch (e) {
+    console.error(e);
+    // Never a dead end: on the workout screen, offer to save or discard the workout in progress.
+    const onWorkout = location.hash.startsWith('#/workout') && store.currentSession();
+    html = `<div class="screen"><div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Something went wrong</h2><p class="note">${esc(String(e.message))}</p>
+      ${onWorkout ? '<button class="btn" data-act="rescueSave">Save what I did and close the workout</button><button class="btn line" data-act="rescueDiscard">Discard this workout</button>' : ''}
+      <a class="btn ${onWorkout ? 'ghost' : ''}" href="#/today">Back to Today</a></div></div>`;
+  }
   root.innerHTML = html + (view.tab ? tabbar(view.tab) : '');
   if (view.mount) view.mount(root, ...params);
   if (keepScroll && !changed) window.scrollTo(0, y); else if (changed) window.scrollTo(0, 0);
@@ -109,6 +116,8 @@ export const refresh = () => render({ keepScroll: true });
 
 const globalActions = {
   quicklog: () => openQuickLog(),
+  rescueSave: async () => { await store.finishSession(); toast('Workout saved'); go('#/today'); },
+  rescueDiscard: async () => { await store.discardSession(); toast('Workout discarded'); go('#/today'); },
 };
 
 delegate(document.body, () => ({ ...globalActions, ...(current.view.actions || {}) }));
@@ -118,6 +127,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 async function boot() {
   await db.init();
+  store.syncCustomExercises();
   store.syncMyRecipes();
   await sync.init({ onPulled: () => refresh() });
   render();

@@ -198,13 +198,18 @@ export function prList(sinceDate) {
 
 // ---------------- her own exercises & lift versions ----------------
 /** Her own exercises join the library (so last-time numbers, bests and swaps work for them too). */
-function syncCustomExercises() {
+export function syncCustomExercises() {
   for (const k of Object.keys(EX_BY_ID)) if (EX_BY_ID[k].custom) delete EX_BY_ID[k];
   for (const c of db.all('customExercises')) {
     EX_BY_ID[c.id] = { id: c.id, name: c.name, group: c.group || 'custom', mode: c.mode || 'reps', equip: c.mode === 'reps' || c.mode === 'each' ? 'dumbbell' : 'none', cue: c.cue || 'Your own exercise.', custom: true };
   }
 }
 db.onChange((coll) => { if (!coll || coll === 'customExercises') syncCustomExercises(); });
+/** Look up any exercise safely: built-in, hers, or (if it was deleted) a stand-in so screens never crash. */
+export function exInfo(id) {
+  if (!EX_BY_ID[id] && db.get('customExercises', id)) syncCustomExercises();
+  return EX_BY_ID[id] || { id, name: 'Exercise', group: 'custom', mode: 'reps', equip: 'dumbbell', cue: 'This exercise is no longer in your library.', custom: true, missing: true };
+}
 export function allExercises() { syncCustomExercises(); return [...EXERCISES, ...Object.values(EX_BY_ID).filter((e) => e.custom)]; }
 export async function saveCustomExercise({ name, mode, group }) {
   const id = 'my-' + db.uid();
@@ -526,7 +531,7 @@ export async function addGroceryExtra(wkStart, name) {
 // ---------------- sessions (workout in progress) ----------------
 export const currentSession = () => db.get('session', 'current');
 export function newSets(exId, count, target) {
-  const ex = EX_BY_ID[exId];
+  const ex = exInfo(exId);
   const last = lastTime(exId);
   return Array.from({ length: count }, (_, i) => {
     const prev = last?.sets[i] || last?.sets[last.sets.length - 1];
@@ -539,7 +544,7 @@ export async function startSession({ templateId, date, origDate, ref = null, ite
   syncCustomExercises();
   const t = TEMPLATES[templateId] || { title: item?.title || 'My lift', kind: item?.kind || 'strength', warmup: [], items: [] };
   const list = item ? exercisesFor(item) : (db.get('myTemplates', templateId)?.items || t.items);
-  const exercises = list.filter((it) => EX_BY_ID[it.exId]).map((it) => ({ exId: it.exId, target: it.target, sets: newSets(it.exId, it.sets, it.target) }));
+  const exercises = list.filter((it) => EX_BY_ID[it.exId] || db.get('customExercises', it.exId)).map((it) => ({ exId: it.exId, target: it.target, sets: newSets(it.exId, it.sets, it.target) }));
   return db.put('session', { id: 'current', templateId, ref, title: item?.title || t.title, kind: item?.kind || t.kind, date, origDate, startedAt: new Date().toISOString(), exercises, warmup: t.warmup, current: 0 });
 }
 export async function updateSession(patch) { const s = currentSession(); if (!s) return; return db.put('session', { ...s, ...patch }); }

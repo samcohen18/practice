@@ -19,7 +19,7 @@ const mmss = (secs) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2,
 
 function exerciseCard(sess, i) {
   const e = sess.exercises[i];
-  const ex = EX_BY_ID[e.exId];
+  const ex = store.exInfo(e.exId);
   const last = store.lastTime(e.exId);
   const best = store.bestSet(e.exId);
   const newBest = e.sets.some((s) => s.done && (best ? store.betterSet(s, best) : false));
@@ -65,9 +65,9 @@ function restBar(sess) {
 }
 
 async function replaceEx(i, id) {
-  const sess = store.currentSession(); const ex = EX_BY_ID[id];
+  const sess = store.currentSession(); const ex = store.exInfo(id);
   const exercises = structuredClone(sess.exercises);
-  const old = EX_BY_ID[exercises[i].exId];
+  const old = store.exInfo(exercises[i].exId);
   const target = ex.mode === old?.mode ? exercises[i].target : store.DEFAULT_TARGET[ex.mode];
   exercises[i] = { exId: id, target, sets: store.newSets(id, exercises[i].sets.length, target) };
   await store.updateSession({ exercises }); closeSheet(true); toast(`Swapped to ${ex.name}`); refresh();
@@ -85,7 +85,7 @@ export default {
     const doneSets = sess.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
     const totalSets = sess.exercises.reduce((n, e) => n + e.sets.length, 0);
     const others = sess.exercises.map((e, i) => ({ e, i })).filter((x) => x.i !== cur);
-    const warm = sess.warmup?.length ? `<section class="card"><div class="eyebrow">Warm-up · 5 min</div><div class="muted" style="margin-top:6px">${sess.warmup.map((w) => esc(EX_BY_ID[w]?.name)).join(' · ')}</div></section>` : '';
+    const warm = sess.warmup?.length ? `<section class="card"><div class="eyebrow">Warm-up · 5 min</div><div class="muted" style="margin-top:6px">${sess.warmup.map((w) => esc(store.exInfo(w)?.name)).join(' · ')}</div></section>` : '';
     return `<main class="screen no-tabs">
       <div class="topbar"><a class="round-btn" href="#/today" aria-label="Back to Today (workout keeps running)">${icon('back', 20)}</a>
         <div class="t"><b>${esc(sess.title)}</b><span>Exercise ${cur + 1} of ${sess.exercises.length}</span></div>
@@ -97,7 +97,7 @@ export default {
       <div class="row"><button class="btn line grow" data-act="go" data-i="${cur - 1}" ${cur === 0 ? 'disabled' : ''}>${icon('back', 16)}Previous</button>
         <button class="btn grow" data-act="go" data-i="${cur + 1}" ${cur === sess.exercises.length - 1 ? 'disabled' : ''}>Next${icon('chev', 16, '#fff')}</button></div>
       <section class="card" style="padding-bottom:6px"><h2 style="font-size:16px;margin-bottom:6px">All exercises</h2>
-        ${others.map(({ e, i }) => { const ex = EX_BY_ID[e.exId]; const n = e.sets.filter((s) => s.done).length; return `<button class="list-row" style="width:100%;background:none;border:none;border-top:1px solid var(--line);text-align:left" data-act="go" data-i="${i}">
+        ${others.map(({ e, i }) => { const ex = store.exInfo(e.exId); const n = e.sets.filter((s) => s.done).length; return `<button class="list-row" style="width:100%;background:none;border:none;border-top:1px solid var(--line);text-align:left" data-act="go" data-i="${i}">
           <span style="width:28px;height:28px;border-radius:14px;background:${n === e.sets.length ? '#1F7A52' : 'var(--chip)'};color:${n === e.sets.length ? '#fff' : 'var(--ink)'};font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none">${n === e.sets.length ? icon('check', 14, '#fff', 2.6) : i + 1}</span>
           <span class="grow"><span class="name" style="display:block">${esc(ex.name)}</span><span class="meta">${n} of ${e.sets.length} sets</span></span></button>`; }).join('')}</section>
       <button class="btn ghost block" data-act="addEx">${icon('plus', 16)}Add an exercise</button>
@@ -138,14 +138,14 @@ export default {
       const exId = exercises[i].exId; const prior = store.bestSet(exId);
       const shown = sess.prShown || [];
       if (s.done && prior && store.betterSet(s, prior) && !shown.includes(exId)) {
-        const r = el.getBoundingClientRect(); const ex = EX_BY_ID[exId];
+        const r = el.getBoundingClientRect(); const ex = store.exInfo(exId);
         fx.enqueue(() => fx.newBest({ getBoundingClientRect: () => r }, `${ex.name}: ${setLabel(ex, s)}`));
         await store.updateSession({ prShown: [...shown, exId] });
       }
       const rest = REST_SECS[sess.kind] || 0;
       const allDone = exercises[i].sets.every((x) => x.done);
       const patch = { exercises, restUntil: s.done && rest && !allDone ? new Date(Date.now() + rest * 1000).toISOString() : null };
-      if (s.done && allDone && i < exercises.length - 1) { patch.current = i + 1; toast(`${EX_BY_ID[exercises[i].exId].name} done. Next up!`); }
+      if (s.done && allDone && i < exercises.length - 1) { patch.current = i + 1; toast(`${store.exInfo(exercises[i].exId).name} done. Next up!`); }
       await store.updateSession(patch);
       refresh();
     },
@@ -164,16 +164,16 @@ export default {
       const opts = swapsFor(e.exId);
       openSheet({
         label: 'Swap exercise',
-        render: () => `<div class="sheet-hd"><h2>Swap ${esc(EX_BY_ID[e.exId].name)}</h2><button class="round-btn" data-act="close" aria-label="Close">${icon('close', 18)}</button></div>
+        render: () => `<div class="sheet-hd"><h2>Swap ${esc(store.exInfo(e.exId).name)}</h2><button class="round-btn" data-act="close" aria-label="Close">${icon('close', 18)}</button></div>
           <p class="note">These work the same muscles, so the workout keeps its purpose.</p>
           <div class="card" style="padding:4px 16px">${opts.length ? opts.map((o) => `<button class="list-row" style="width:100%;background:none;border:none;border-top:1px solid var(--line);text-align:left" data-act="pickEx" data-id="${o.id}">
             <span class="grow"><span class="name" style="display:block">${esc(o.name)}</span><span class="meta">${o.equip === 'dumbbell' ? 'Dumbbells' : 'No equipment'}${o.hip === 'friendly' ? ' · hip-friendly' : o.hip === 'caution' ? ' · careful with hips' : ''}</span></span>${icon('chev', 16, 'var(--grey-2)')}</button>`).join('') : '<p class="note" style="padding:12px 0">No swaps for this one.</p>'}</div>
           <button class="btn ghost block" data-act="allEx">${icon('search', 15)}Pick any exercise</button>`,
         actions: {
           close: () => closeSheet(),
-          allEx: () => openExercisePicker({ title: `Swap ${EX_BY_ID[e.exId].name}`, replacing: e.exId, inList: sess.exercises.map((x) => x.exId), onPick: (id) => replaceEx(i, id) }),
+          allEx: () => openExercisePicker({ title: `Swap ${store.exInfo(e.exId).name}`, replacing: e.exId, inList: sess.exercises.map((x) => x.exId), onPick: (id) => replaceEx(i, id) }),
           pickEx: async (b) => {
-            const ex = EX_BY_ID[b.dataset.id];
+            const ex = store.exInfo(b.dataset.id);
             const exercises = structuredClone(sess.exercises);
             const last = store.lastTime(ex.id);
             exercises[i] = { exId: ex.id, target: exercises[i].target, sets: exercises[i].sets.map((s, j) => {
@@ -197,13 +197,13 @@ export default {
       const exercises = structuredClone(sess.exercises);
       const [gone] = exercises.splice(i, 1);
       await store.updateSession({ exercises, current: Math.min(sess.current || 0, exercises.length - 1) });
-      toast(`Removed ${EX_BY_ID[gone.exId]?.name}`, { undo: async () => { const s2 = store.currentSession(); const ex2 = structuredClone(s2.exercises); ex2.splice(i, 0, gone); await store.updateSession({ exercises: ex2, current: i }); refresh(); } });
+      toast(`Removed ${store.exInfo(gone.exId)?.name}`, { undo: async () => { const s2 = store.currentSession(); const ex2 = structuredClone(s2.exercises); ex2.splice(i, 0, gone); await store.updateSession({ exercises: ex2, current: i }); refresh(); } });
       refresh();
     },
     addEx: () => {
       const sess = store.currentSession();
       openExercisePicker({ inList: sess.exercises.map((x) => x.exId), onPick: async (id) => {
-        const ex = EX_BY_ID[id]; const s2 = store.currentSession();
+        const ex = store.exInfo(id); const s2 = store.currentSession();
         const target = store.DEFAULT_TARGET[ex.mode];
         const exercises = [...structuredClone(s2.exercises), { exId: id, target, sets: store.newSets(id, ex.group === 'mobility' ? 2 : 3, target) }];
         await store.updateSession({ exercises, current: exercises.length - 1 });

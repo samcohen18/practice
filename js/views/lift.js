@@ -19,7 +19,7 @@ const stepFor = (ex) => (ex.mode === 'time' ? 5 : 1);
 const setTxt = (ex, s) => (ex.mode === 'time' ? `${s.secs}s` : s.lb ? `${s.lb} lb × ${s.reps}` : `${s.reps} reps`);
 
 function readRow(e, i) {
-  const ex = EX_BY_ID[e.exId];
+  const ex = store.exInfo(e.exId);
   if (!ex) return '';
   const last = store.lastTime(e.exId);
   const tag = ex.hip === 'friendly' ? '<span style="color:var(--green-tx)"> · hip-friendly</span>' : ex.hip === 'caution' ? '<span style="color:var(--coral-tx)"> · careful with hips</span>' : '';
@@ -29,7 +29,7 @@ function readRow(e, i) {
 }
 
 function editRow(e, i, n) {
-  const ex = EX_BY_ID[e.exId];
+  const ex = store.exInfo(e.exId);
   if (!ex) return '';
   return `<div class="ex-edit" data-row="${i}">
     <div class="row" style="gap:10px;align-items:flex-start"><span class="ex-num">${i + 1}</span>
@@ -76,7 +76,7 @@ export default {
       </main>`;
     }
 
-    const warm = tmpl?.warmup?.length ? `<section class="card"><div class="eyebrow">Warm-up · 5 min</div><div class="muted" style="margin-top:6px">${tmpl.warmup.map((w) => esc(EX_BY_ID[w]?.name)).join(' · ')}</div></section>` : '';
+    const warm = tmpl?.warmup?.length ? `<section class="card"><div class="eyebrow">Warm-up · 5 min</div><div class="muted" style="margin-top:6px">${tmpl.warmup.map((w) => esc(store.exInfo(w)?.name)).join(' · ')}</div></section>` : '';
     const doneNote = s.workout ? `<div class="callout row between"><span>${icon('check', 15, 'var(--green-tx)', 2.6)} Done${s.workout.title !== it.title ? `: ${esc(s.workout.title)}` : ''}</span></div>` : '';
     const versionNote = dayCustom ? `<div class="callout row between"><span>You changed this one for ${D.DOW_LONG[D.dowIndex(s.date)]} only.</span><button class="btn small ghost" data-act="resetDay">Undo</button></div>`
       : mine ? `<div class="callout row between"><span>Your version of this workout.</span><button class="btn small ghost" data-act="resetMine">Coach's version</button></div>` : '';
@@ -117,19 +117,19 @@ export default {
     mv: (el) => { const i = +el.dataset.i, j = i + Number(el.dataset.d); const l = editing.list; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; refresh(); },
     rmEx: (el) => {
       const i = +el.dataset.i; const [gone] = editing.list.splice(i, 1); refresh();
-      toast(`Removed ${EX_BY_ID[gone.exId]?.name || 'exercise'}`, { undo: () => { editing?.list.splice(i, 0, gone); refresh(); } });
+      toast(`Removed ${store.exInfo(gone.exId)?.name || 'exercise'}`, { undo: () => { editing?.list.splice(i, 0, gone); refresh(); } });
     },
     swapEx: (el) => {
       const i = +el.dataset.i; const cur = editing.list[i];
-      openExercisePicker({ title: `Swap ${EX_BY_ID[cur.exId]?.name}`, replacing: cur.exId, inList: editing.list.map((e) => e.exId), onPick: (id) => {
-        const ex = EX_BY_ID[id]; const oldEx = EX_BY_ID[cur.exId];
+      openExercisePicker({ title: `Swap ${store.exInfo(cur.exId)?.name}`, replacing: cur.exId, inList: editing.list.map((e) => e.exId), onPick: (id) => {
+        const ex = store.exInfo(id); const oldEx = store.exInfo(cur.exId);
         const target = ex.mode === oldEx?.mode ? cur.target : store.DEFAULT_TARGET[ex.mode];
         editing.list[i] = { exId: id, sets: cur.sets, target }; refresh(); toast(`Swapped to ${ex.name}`);
       } });
     },
     addEx: () => {
       openExercisePicker({ inList: editing.list.map((e) => e.exId), onPick: (id) => {
-        const ex = EX_BY_ID[id];
+        const ex = store.exInfo(id);
         editing.list.push({ exId: id, sets: ex.group === 'mobility' ? 2 : 3, target: store.DEFAULT_TARGET[ex.mode] }); refresh(); toast(`Added ${ex.name}`);
         setTimeout(() => document.querySelector(`[data-row="${editing.list.length - 1}"]`)?.scrollIntoView({ block: 'center' }), 50);
       } });
